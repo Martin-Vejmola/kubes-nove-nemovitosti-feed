@@ -29,6 +29,7 @@ STATE = os.path.join(HERE, "state.json")
 FEED = os.path.join(HERE, "docs", "feed.xml")
 UTM = "utm_source=ecomail&utm_medium=email&utm_campaign=nove-nemovitosti-kupujici"
 UA = "Mozilla/5.0 (compatible; kubes-feed/1.0)"
+PIXEL = "https://martin-vejmola.github.io/kubes-nove-nemovitosti-feed/p.gif"
 
 
 def get(url):
@@ -214,7 +215,9 @@ def main():
             continue
         recs = [dict(state["listings"][n]) for n in ids]
         b = dt.datetime.fromisoformat(key).replace(hour=6, tzinfo=TZ)
-        body = "".join(card(r, n) for r, n in zip(recs, ids))
+        # Ecomail z popisu vyrizne PRVNI <img> (bere ho jako obrazek clanku) -> obetujeme mu pruhledny pixel
+        body = (f'<img src="{PIXEL}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;">'
+                + "".join(card(r, n) for r, n in zip(recs, ids)))
         items.append(
             "<item>"
             f"<title>{html.escape(places_title(recs))}</title>"
