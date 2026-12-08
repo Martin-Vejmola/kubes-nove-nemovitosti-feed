@@ -36,6 +36,7 @@ jobs:
           git config user.email "kubes-feed@users.noreply.github.com"
           git add state.json docs/feed.xml
           git commit -m "Aktualizace feedu $(date -u +%F)" || echo "Beze zmeny"
+          git pull --rebase -X theirs || true
           git push
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
