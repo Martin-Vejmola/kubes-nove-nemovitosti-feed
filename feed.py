@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Nove nemovitosti z kubesreality.cz -> RSS pro Ecomail (1 polozka = souhrn za 14 dni).
+"""Nove nemovitosti z kubesreality.cz -> RSS pro Ecomail (1 polozka = novinky od minule davky).
 
-Kazdy den: projde vypis /nemovitosti/, nove inzeraty ulozi do state.json (datum prvniho
-vyskytu). Kazde druhe pondeli (BATCH_ANCHOR + 14 dni) vznikne jedna RSS polozka se
-souhrnem inzeratu pridanych za poslednich 14 dni. Ecomail automatizace (trigger RSS,
-uterky) posle e-mail jen tehdy, kdyz ve feedu najde novou polozku.
+Kazdy den rano (naplanovany beh, FEED_BATCH=1): projde vypis /nemovitosti/, nove inzeraty ulozi
+do state.json (datum prvniho vyskytu) a z inzeratu poprve videnych od minule davky udela jednu
+RSS polozku. Ecomail automatizace (trigger RSS, kazdy den 9:00) posle e-mail jen tehdy, kdyz ve
+feedu najde novou polozku. Davky vznikaji, az kdyz je ve state.json "batching": true.
 """
 import datetime as dt
 import html
@@ -19,10 +19,8 @@ from zoneinfo import ZoneInfo
 
 BASE = "https://kubesreality.cz"
 TZ = ZoneInfo("Europe/Prague")
-BATCH_ANCHOR = dt.datetime(2026, 12, 14, 0, 0, tzinfo=TZ)  # pondeli, souhrny po 14 dnech
-PERIOD = dt.timedelta(days=14)
-# prvni ostry souhrn (14. 12.) bere vse od 1. 11., at kupujici dostanou i listopadove novinky
-FIRST_WINDOW_START = {"2026-12-14": dt.datetime(2026, 11, 1, 0, 0, tzinfo=TZ)}
+# prvni davka po zapnuti bere vse od 1. 11., at kupujici dostanou i listopadove novinky
+FIRST_CUTOFF = "2026-11-01T00:00:00+01:00"
 KEEP_ITEMS = 8
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "state.json")
@@ -165,14 +163,6 @@ def places_title(items):
     return places[0] if len(places) == 1 else ", ".join(places[:-1]) + " a " + places[-1]
 
 
-def batch_days(now):
-    days, b = [], BATCH_ANCHOR - PERIOD
-    while b <= now:
-        days.append(b)
-        b += PERIOD
-    return days
-
-
 def main():
     now = dt.datetime.now(TZ)
     state = json.load(open(STATE, encoding="utf-8")) if os.path.exists(STATE) else {"listings": {}, "batches": {}}
@@ -197,16 +187,15 @@ def main():
         if nid not in index:
             rec["active"] = False
 
-    # souhrny: jednou vydane se uz nemeni
-    for b in batch_days(now):
-        key = b.date().isoformat()
-        if key in state["batches"]:
-            continue
-        start = FIRST_WINDOW_START.get(key, b - PERIOD)
+    # davka: inzeraty poprve videne od minule davky; jednou vydana se uz nemeni
+    if os.environ.get("FEED_BATCH") == "1" and state.get("batching"):
+        cutoff = dt.datetime.fromisoformat(state.get("last_cutoff") or FIRST_CUTOFF)
         ids = [nid for nid, r in state["listings"].items()
-               if r.get("active") and start < dt.datetime.fromisoformat(r["first_seen"]) <= b]
-        ids.sort(key=lambda n: -int(n))
-        state["batches"][key] = {"ids": ids, "released": now.isoformat()}
+               if r.get("active") and cutoff < dt.datetime.fromisoformat(r["first_seen"]) <= now]
+        if ids:
+            ids.sort(key=lambda n: -int(n))
+            state["batches"][now.strftime("%Y-%m-%dT%H%M")] = {"ids": ids, "released": now.isoformat()}
+        state["last_cutoff"] = now.isoformat()
 
     items = []
     for key in sorted(state["batches"], reverse=True):
@@ -214,7 +203,7 @@ def main():
         if not ids:
             continue
         recs = [dict(state["listings"][n]) for n in ids]
-        b = dt.datetime.fromisoformat(key).replace(hour=6, tzinfo=TZ)
+        b = dt.datetime.fromisoformat(state["batches"][key]["released"])
         # Ecomail z popisu vyrizne PRVNI <img> (bere ho jako obrazek clanku) -> obetujeme mu pruhledny pixel
         body = (f'<img src="{PIXEL}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;">'
                 + "".join(card(r, n) for r, n in zip(recs, ids)))
@@ -234,7 +223,7 @@ def main():
     rss = ('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel>'
            "<title>Kubeš Reality: nové nemovitosti</title>"
            f"<link>{BASE}/nemovitosti/</link>"
-           "<description>Souhrn nově přidaných nemovitostí za 14 dní</description>"
+           "<description>Nově přidané nemovitosti z nabídky Kubeš Reality</description>"
            "<language>cs</language>"
            f"<lastBuildDate>{format_datetime(now)}</lastBuildDate>"
            + "".join(items) + "</channel></rss>\n")
@@ -242,7 +231,7 @@ def main():
     open(FEED, "w", encoding="utf-8").write(rss)
     state["last_run"] = now.isoformat()
     json.dump(state, open(STATE, "w", encoding="utf-8"), ensure_ascii=False, indent=1, sort_keys=True)
-    print(f"inzeratu {len(index)}, souhrnu ve feedu {len(items)}")
+    print(f"inzeratu {len(index)}, davek ve feedu {len(items)}, davky {'zapnute' if state.get('batching') else 'vypnute'}")
 
 
 if __name__ == "__main__":

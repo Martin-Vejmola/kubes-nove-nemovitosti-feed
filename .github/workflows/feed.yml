@@ -2,8 +2,13 @@ name: Feed novych nemovitosti
 
 on:
   schedule:
-    - cron: "17 3 * * *"   # denne kolem 4:17 (zima) / 5:17 (leto) prazskeho casu
+    - cron: "17 3 * * *"   # denne kolem 4:17 (zima) / 5:17 (leto) prazskeho casu, Ecomail kontroluje v 9:00
   workflow_dispatch:
+    inputs:
+      davka:
+        description: "Vytvorit davku novinek hned (jinak jen pri rannim behu)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: [feed.py, .github/workflows/feed.yml]
@@ -29,6 +34,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Nacist nabidku a vytvorit feed
+        env:
+          FEED_BATCH: ${{ (github.event_name == 'schedule' || inputs.davka) && '1' || '0' }}
         run: python feed.py
       - name: Ulozit stav
         run: |
