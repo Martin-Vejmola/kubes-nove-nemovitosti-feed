@@ -114,12 +114,19 @@ def nice_name(title, place=""):
     head = re.sub(r"^(komerční|ostatní)\s+(?=\S)", "", parts[0], flags=re.I).lower()
     head = head.replace("pozemek bydlení", "pozemek pro bydlení")
     parts[0] = head[:1].upper() + head[1:]
-    if len(parts) > 1 and place and parts[-1] == place:
+    if len(parts) > 1 and place and parts[-1].startswith(place):
         parts = parts[:-1]  # obec je v radku pod nazvem
     return ", ".join(parts)
 
 
+def img_url(u):
+    """og:image ma bile okraje (vab800x600) a cizi domenu; 800x600 je orez na 4:3 bez okraju."""
+    m = re.search(r"/img/(reality/\d+/[0-9a-f]+)/[a-z]*\d+x\d+/([^/?]+)", u or "")
+    return f"{BASE}/img/{m.group(1)}/800x600/{m.group(2)}" if m else (u or "")
+
+
 def card(it, nid):
+    it = dict(it, image=img_url(it.get("image")))
     name = nice_name(it["title"], it.get("place", ""))
     op = it.get("operation", "")
     meta = " · ".join(x for x in (it.get("place"), op if op and op != "Prodej" else "") if x)
@@ -215,7 +222,7 @@ def main():
             f'<guid isPermaLink="false">kubes-nove-nemovitosti-{key}</guid>'
             f"<pubDate>{format_datetime(b)}</pubDate>"
             f"<category>{len(ids)}</category>"
-            f"<thumb>{html.escape(recs[0].get('image', ''))}</thumb>"
+            f"<thumb>{html.escape(img_url(recs[0].get('image', '')))}</thumb>"
             f"<description><![CDATA[{body}]]></description>"
             "</item>"
         )
